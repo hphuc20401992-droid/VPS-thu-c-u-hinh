@@ -1,0 +1,59 @@
+name: Tailscale Choco Fix
+on: 
+  workflow_dispatch:
+
+jobs:
+  rdp-session:
+    runs-on: windows-latest
+    timeout-minutes: 360
+    
+    steps:
+      - name: 1. Install Tailscale via Chocolatey
+        shell: powershell
+        run: |
+          Write-Host "Installing Tailscale..."
+          choco install tailscale -y --no-progress
+          
+      - name: 2. Authenticate Tailscale
+        shell: powershell
+        env:
+          TAILSCALE_AUTH_KEY: ${{ secrets.TAILSCALE_AUTH_KEY }}
+        run: |
+          # Tìm đường dẫn thực tế của Tailscale
+          $TS_EXE = Get-Command tailscale.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (!$TS_EXE) {
+              $TS_EXE = "C:\Program Files\Tailscale\tailscale.exe"
+          }
+
+          Write-Host "Starting Tailscale..."
+          net start tailscale
+          & $TS_EXE up --authkey=$env:TAILSCALE_AUTH_KEY --hostname=GitHub-VM --accept-routes --reset
+
+      - name: 3. Setup RDP
+        shell: powershell
+        run: |
+          $User = "runneradmin"
+          $Pass = "Phuc1993"
+          # Đổi pass cho user hiện tại
+          net user $User $Pass
+          
+          # Cấu hình RDP cho phép truy cập
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+
+      - name: 4. Keep Alive Loop
+        shell: powershell
+        run: |
+          $timer = [diagnostics.stopwatch]::StartNew()
+          Write-Host "=============================================="
+          Write-Host "VM IS READY!"
+          Write-Host "Uptime limit: 355 minutes"
+          Write-Host "=============================================="
+          
+          # Chạy đến 355 phút để tránh lỗi timeout của GitHub
+          while ($timer.Elapsed.TotalMinutes -lt 355) {
+              $currentTime = $timer.Elapsed.ToString('hh\:mm\:ss')
+              Write-Host "Uptime: $currentTime | Status: Connected"
+              Start-Sleep -Seconds 60
+          }
